@@ -3,6 +3,7 @@ import {
   StyleSheet,
   Text,
   View,
+  Image,
   TouchableOpacity,
   FlatList,
   TextInput,
@@ -831,7 +832,7 @@ export default function App() {
       />
 
       {/* HEADER */}
-      <View style={styles.header}>
+      <View style={[styles.header, { backgroundColor: theme.headerBg, borderBottomColor: theme.cardBorder }]}>
         <View style={styles.headerTopRow}>
           <Text style={[styles.headerTitle, { color: theme.textMain }]} adjustsFontSizeToFit numberOfLines={1}>
             💊 MEDIKAMENTENERINNERUNG
@@ -843,8 +844,8 @@ export default function App() {
               {isDarkMode ? '🌙 DUNKEL' : '☀️ HELL'}
             </Text>
             <Switch
-              trackColor={{ false: '#CBD5E1', true: '#00F0FF' }}
-              thumbColor={isDarkMode ? '#00F0FF' : '#0F172A'}
+              trackColor={{ false: '#BAE6FD', true: '#00F0FF' }}
+              thumbColor={isDarkMode ? '#00F0FF' : '#0284C7'}
               onValueChange={toggleTheme}
               value={isDarkMode}
             />
@@ -955,6 +956,14 @@ export default function App() {
       {/* TAB 1: MEDIKAMENTE */}
       {activeTab === 'MEDS' && (
         <View style={{ flex: 1 }}>
+          <View style={styles.bannerWrapper}>
+            <Image
+              source={require('./banner.png')}
+              style={[styles.topBannerImage, { borderColor: theme.cardBorder }]}
+              resizeMode="cover"
+            />
+          </View>
+
           <View style={styles.actionRow}>
             <TouchableOpacity style={[styles.cyanBtn, { backgroundColor: theme.accent }]} onPress={openNewModal}>
               <Text style={[styles.btnText, { color: theme.btnTextColor }]}>➕ NEUES MEDIKAMENT ERSTELLEN</Text>
@@ -976,13 +985,13 @@ export default function App() {
                 <View style={styles.cardHeader}>
                   <View style={{ flex: 1 }}>
                     <View style={styles.timeBadge}>
-                      <Text style={styles.cardTime}>⏰ {item.time} UHR</Text>
+                      <Text style={[styles.cardTime, { color: theme.secondaryAccent }]}>⏰ {item.time} UHR</Text>
                     </View>
                     <Text style={[styles.cardTitle, { color: theme.textMain }]}>💊 {item.title.toUpperCase()}</Text>
                   </View>
                   <Switch
                     trackColor={{ false: '#CBD5E1', true: '#00F0FF' }}
-                    thumbColor={item.active ? (isDarkMode ? '#00F0FF' : '#0F172A') : '#64748B'}
+                    thumbColor={item.active ? (isDarkMode ? '#00F0FF' : '#0284C7') : '#64748B'}
                     onValueChange={() => toggleMedication(item.id)}
                     value={item.active}
                   />
@@ -1125,7 +1134,6 @@ export default function App() {
             🫀 BLUTDRUCK-STATISTIK & TAGEBUCH
           </Text>
 
-          {/* GESAMT, 30 TAGE UND 7 TAGE GLEICHZEITIG AUF EINEN BLICK */}
           {bpPeriods.map((period) => {
             const pBpStats = getBpStatsForPeriod(period.days);
             return (
@@ -1248,7 +1256,7 @@ export default function App() {
         </ScrollView>
       )}
 
-      {/* TAB 4: INFO & DATEN (AKTUALISIERTES HANDBUCH) */}
+      {/* TAB 4: INFO & DATEN */}
       {activeTab === 'INFO' && (
         <ScrollView contentContainerStyle={styles.statsContainer}>
           <Text style={[styles.sectionHeaderTitle, { color: theme.accent }]}>
@@ -1510,33 +1518,37 @@ export default function App() {
   );
 }
 
-// FARBPALETTEN
+// FARBPALETTEN (Heller Look inspiriert von den erstellten Motiven + Dunkelmodus)
 const lightColors = {
   bg: '#F8FAFC',
+  headerBg: '#EFF6FF',
   cardBg: '#FFFFFF',
   cardBorder: '#CBD5E1',
-  textMain: '#0F172A',
-  textSub: '#475569',
+  textMain: '#0B1F3A',
+  textSub: '#334155',
   textMuted: '#64748B',
   accent: '#0284C7',
+  secondaryAccent: '#0F766E',
   btnTextColor: '#FFFFFF',
-  tabInactiveBg: '#E2E8F0',
+  tabInactiveBg: '#E0F2FE',
   outlineBorder: '#0284C7',
-  outlineBg: 'rgba(2, 132, 199, 0.06)',
+  outlineBg: 'rgba(2, 132, 199, 0.08)',
   outlineText: '#0284C7',
   inputBg: '#F1F5F9',
   placeholder: '#94A3B8',
-  modalOverlay: 'rgba(15, 23, 42, 0.5)',
+  modalOverlay: 'rgba(11, 31, 58, 0.45)',
 };
 
 const darkColors = {
   bg: '#030712',
+  headerBg: '#061021',
   cardBg: '#0B1528',
   cardBorder: '#1E293B',
   textMain: '#F8FAFC',
   textSub: '#94A3B8',
   textMuted: '#64748B',
   accent: '#00F0FF',
+  secondaryAccent: '#10B981',
   btnTextColor: '#030712',
   tabInactiveBg: '#0F172A',
   outlineBorder: '#38BDF8',
@@ -1555,6 +1567,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 16,
     paddingBottom: 8,
+    borderBottomWidth: 1,
   },
   headerTopRow: {
     flexDirection: 'row',
@@ -1581,9 +1594,9 @@ const styles = StyleSheet.create({
     height: 2,
     marginTop: 10,
     shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.8,
+    shadowOpacity: 0.6,
     shadowRadius: 6,
-    elevation: 4,
+    elevation: 3,
   },
   mainTabRow: {
     flexDirection: 'row',
@@ -1617,6 +1630,16 @@ const styles = StyleSheet.create({
     letterSpacing: 0.2,
     includeFontPadding: false,
     textAlignVertical: 'center',
+  },
+  bannerWrapper: {
+    paddingHorizontal: 20,
+    marginTop: 8,
+  },
+  topBannerImage: {
+    width: '100%',
+    height: 92,
+    borderRadius: 8,
+    borderWidth: 1,
   },
   actionRow: {
     paddingHorizontal: 20,
@@ -1671,9 +1694,9 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     padding: 16,
     marginBottom: 12,
-    shadowColor: '#000',
+    shadowColor: '#0284C7',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.05,
+    shadowOpacity: 0.06,
     shadowRadius: 4,
     elevation: 2,
   },
@@ -1690,7 +1713,6 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   cardTime: {
-    color: '#10B981',
     fontWeight: '800',
     letterSpacing: 1,
     fontSize: 13,
@@ -1730,9 +1752,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   greenBtn: {
-    backgroundColor: 'rgba(16, 185, 129, 0.12)',
+    backgroundColor: 'rgba(15, 118, 110, 0.10)',
     borderWidth: 1,
-    borderColor: '#10B981',
+    borderColor: '#0F766E',
   },
   amberBtn: {
     backgroundColor: 'rgba(245, 158, 11, 0.12)',
@@ -1754,7 +1776,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#EF4444',
   },
-  smallBtnTextGreen: { color: '#10B981', fontSize: 9, fontWeight: '800', textAlign: 'center' },
+  smallBtnTextGreen: { color: '#0F766E', fontSize: 9, fontWeight: '800', textAlign: 'center' },
   smallBtnTextAmber: { color: '#F59E0B', fontSize: 9, fontWeight: '800', textAlign: 'center' },
   smallBtnTextPurple: { color: '#A855F7', fontSize: 9, fontWeight: '800', textAlign: 'center' },
   smallBtnTextBlue: { color: '#0284C7', fontSize: 9, fontWeight: '800', textAlign: 'center' },
@@ -1772,7 +1794,6 @@ const styles = StyleSheet.create({
     marginVertical: 12,
   },
 
-  // ALLE ZEITRÄUME AUF EINEN BLICK
   allPeriodsGrid: {
     gap: 10,
   },
@@ -1887,15 +1908,15 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     borderRadius: 4,
   },
-  badgeTaken: { backgroundColor: 'rgba(16, 185, 129, 0.15)' },
+  badgeTaken: { backgroundColor: 'rgba(15, 118, 110, 0.14)' },
   badgeSkipped: { backgroundColor: 'rgba(168, 85, 247, 0.15)' },
-  badgeTextTaken: { color: '#10B981', fontSize: 9, fontWeight: '900' },
+  badgeTextTaken: { color: '#0F766E', fontSize: 9, fontWeight: '900' },
   badgeTextSkipped: { color: '#A855F7', fontSize: 9, fontWeight: '900' },
 
-  badgeGreen: { backgroundColor: 'rgba(16, 185, 129, 0.15)' },
+  badgeGreen: { backgroundColor: 'rgba(15, 118, 110, 0.14)' },
   badgeAmber: { backgroundColor: 'rgba(245, 158, 11, 0.15)' },
   badgeRed: { backgroundColor: 'rgba(239, 68, 68, 0.15)' },
-  badgeTextGreen: { color: '#10B981', fontSize: 9, fontWeight: '900' },
+  badgeTextGreen: { color: '#0F766E', fontSize: 9, fontWeight: '900' },
   badgeTextAmber: { color: '#F59E0B', fontSize: 9, fontWeight: '900' },
   badgeTextRed: { color: '#EF4444', fontSize: 9, fontWeight: '900' },
 
