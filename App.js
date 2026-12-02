@@ -810,7 +810,7 @@ export default function App() {
     };
   };
 
-  // Reihenfolge: GESAMT, 7 TAGE, 15 TAGE, 30 TAGE
+  // Medikamenten-Zeitraeume: GESAMT, 7, 15 UND 30 TAGE
   const medPeriods = [
     { key: 'ALL', label: 'GESAMT', days: null },
     { key: '7', label: '7 TAGE', days: 7 },
@@ -818,12 +818,13 @@ export default function App() {
     { key: '30', label: '30 TAGE', days: 30 },
   ];
 
-  // Reihenfolge: GESAMT, 7 TAGE, 15 TAGE, 30 TAGE
+  // Blutdruck-Zeitraeume: 7, 14 TAGE UND 1, 3, 6 MONATE
   const bpPeriods = [
-    { key: 'ALL', label: 'GESAMT', days: null },
     { key: '7', label: '7 TAGE', days: 7 },
-    { key: '15', label: '15 TAGE', days: 15 },
-    { key: '30', label: '30 TAGE', days: 30 },
+    { key: '14', label: '14 TAGE', days: 14 },
+    { key: '1M', label: '1 MONAT', days: 30 },
+    { key: '3M', label: '3 MONATE', days: 90 },
+    { key: '6M', label: '6 MONATE', days: 180 },
   ];
 
   const theme = isDarkMode ? darkColors : lightColors;
@@ -1115,7 +1116,7 @@ export default function App() {
         </ScrollView>
       )}
 
-      {/* TAB 3: BLUTDRUCK-TAGEBUCH + STATISTIK */}
+      {/* TAB 3: BLUTDRUCK-TAGEBUCH + STATISTIK (7, 14 TAGE UND 1, 3, 6 MONATE) */}
       {activeTab === 'BP' && (
         <ScrollView contentContainerStyle={styles.statsContainer}>
           <Text style={[styles.sectionHeaderTitle, { color: theme.accent }]}>
@@ -1297,7 +1298,7 @@ export default function App() {
                 <Text style={[styles.guideText, { color: theme.textMain }]}>
                   • <Text style={{ fontWeight: '800' }}>💊 MEDS:</Text> Lege Medikamente mit Dosis, Uhrzeit und Hinweis an. Über den Schalter rechts aktivierst oder pausierst du tägliche Erinnerungen. Mit <Text style={{ fontWeight: '800' }}>✅ Nehmen</Text>, <Text style={{ fontWeight: '800' }}>⏱️ Später</Text> oder <Text style={{ fontWeight: '800' }}>⏭️ Überspringen</Text> protokollierst du eine Einnahme direkt.{'\n'}
                   • <Text style={{ fontWeight: '800' }}>📊 STATISTIK:</Text> Zeigt dir <Text style={{ fontWeight: '800' }}>Gesamt, 7, 15 und 30 Tage</Text> kompakt auf einen Blick.{'\n'}
-                  • <Text style={{ fontWeight: '800' }}>🫀 BLUTDRUCK:</Text> Erfasst Systole, Diastole, Puls und Notizen und wertet <Text style={{ fontWeight: '800' }}>Gesamt, 7, 15 und 30 Tage</Text> direkt aus.{'\n'}
+                  • <Text style={{ fontWeight: '800' }}>🫀 BLUTDRUCK:</Text> Erfasst Systole, Diastole, Puls und Notizen und wertet <Text style={{ fontWeight: '800' }}>7, 14 Tage sowie 1, 3 und 6 Monate</Text> direkt aus.{'\n'}
                   • <Text style={{ fontWeight: '800' }}>⚙️ INFO & DATEN:</Text> Enthält den Hell-/Dunkelmodus, die aufklappbare Anleitung sowie JSON-Backups zum Sichern und Wiederherstellen deiner Daten.
                 </Text>
               </View>
@@ -1305,7 +1306,7 @@ export default function App() {
               <View style={[styles.guideRow, { borderColor: theme.cardBorder }]}>
                 <Text style={[styles.guideHeader, { color: theme.accent }]}>2. LOGIK DER ZEITRÄUME & AUSWERTUNGEN</Text>
                 <Text style={[styles.guideText, { color: theme.textMain }]}>
-                  • <Text style={{ fontWeight: '800' }}>Zeitfenster (Gesamt / 7 / 15 / 30 Tage):</Text> Berücksichtigt alle Einträge ab dem heutigen Zeitpunkt bis 7, 15 bzw. 30 Tage zurück. <Text style={{ fontWeight: '800' }}>Gesamt</Text> umfasst alle gespeicherten Einträge seit Beginn.{'\n'}
+                  • <Text style={{ fontWeight: '800' }}>Zeitfenster:</Text> Berücksichtigt alle Einträge ab dem heutigen Zeitpunkt bis in den gewählten Zeitraum zurück.{'\n'}
                   • <Text style={{ fontWeight: '800' }}>Einnahmequote (%):</Text> Berechnet, wie viel Prozent der protokollierten Einträge im jeweiligen Zeitraum als <Text style={{ fontWeight: '800' }}>EINGENOMMEN</Text> markiert wurden.{'\n'}
                   • <Text style={{ fontWeight: '800' }}>Ø Verspätung (Min.):</Text> Vergleicht den tatsächlichen Protokoll-Zeitpunkt mit deiner hinterlegten Soll-Uhrzeit (nur positive Verzögerungen werden aufsummiert und gemittelt).{'\n'}
                   • <Text style={{ fontWeight: '800' }}>Blutdruck-Kategorien:</Text> <Text style={{ fontWeight: '800' }}>Hypertonie</Text> (ab 140 systolisch oder ab 90 diastolisch), <Text style={{ fontWeight: '800' }}>Hoch-Normal</Text> (120–139 systolisch oder 80–89 diastolisch) und <Text style={{ fontWeight: '800' }}>Optimal</Text> (darunter). Zusätzlich werden Ø Blutdruck und Ø Puls angezeigt.
@@ -1384,11 +1385,19 @@ export default function App() {
             />
 
             <View style={styles.modalBtnRow}>
-              <TouchableOpacity style={[styles.cyanBtn, { backgroundColor: theme.accent }]} onPress={saveBpEntry}>
-                <Text style={[styles.btnText, { color: theme.btnTextColor }]}>💾 SPEICHERN</Text>
+              <TouchableOpacity
+                style={[styles.modalActionBtn, { backgroundColor: theme.accent }]}
+                onPress={saveBpEntry}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.modalActionBtnText, { color: theme.btnTextColor }]}>💾 SPEICHERN</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[styles.outlineBtn, { borderColor: theme.outlineBorder, backgroundColor: theme.outlineBg }]} onPress={() => setBpModalVisible(false)}>
-                <Text style={[styles.outlineBtnText, { color: theme.outlineText }]}>❌ ABBRECHEN</Text>
+              <TouchableOpacity
+                style={[styles.modalActionBtn, styles.modalCancelBtn, { borderColor: theme.outlineBorder, backgroundColor: theme.outlineBg }]}
+                onPress={() => setBpModalVisible(false)}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.modalActionBtnText, { color: theme.outlineText }]}>❌ ABBRECHEN</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -1425,11 +1434,19 @@ export default function App() {
             </View>
 
             <View style={styles.modalBtnRow}>
-              <TouchableOpacity style={[styles.cyanBtn, { backgroundColor: theme.accent }]} onPress={saveLogForm}>
-                <Text style={[styles.btnText, { color: theme.btnTextColor }]}>💾 SPEICHERN</Text>
+              <TouchableOpacity
+                style={[styles.modalActionBtn, { backgroundColor: theme.accent }]}
+                onPress={saveLogForm}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.modalActionBtnText, { color: theme.btnTextColor }]}>💾 SPEICHERN</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[styles.outlineBtn, { borderColor: theme.outlineBorder, backgroundColor: theme.outlineBg }]} onPress={() => setLogModalVisible(false)}>
-                <Text style={[styles.outlineBtnText, { color: theme.outlineText }]}>❌ ABBRECHEN</Text>
+              <TouchableOpacity
+                style={[styles.modalActionBtn, styles.modalCancelBtn, { borderColor: theme.outlineBorder, backgroundColor: theme.outlineBg }]}
+                onPress={() => setLogModalVisible(false)}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.modalActionBtnText, { color: theme.outlineText }]}>❌ ABBRECHEN</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -1495,11 +1512,19 @@ export default function App() {
             <TextInput style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.cardBorder, color: theme.textMain }]} placeholder="z.B. Nach dem Essen einnehmen" placeholderTextColor={theme.placeholder} value={notes} onChangeText={setNotes} />
 
             <View style={styles.modalBtnRow}>
-              <TouchableOpacity style={[styles.cyanBtn, { backgroundColor: theme.accent }]} onPress={saveMedicationForm}>
-                <Text style={[styles.btnText, { color: theme.btnTextColor }]}>💾 SPEICHERN</Text>
+              <TouchableOpacity
+                style={[styles.modalActionBtn, { backgroundColor: theme.accent }]}
+                onPress={saveMedicationForm}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.modalActionBtnText, { color: theme.btnTextColor }]}>💾 SPEICHERN</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[styles.outlineBtn, { borderColor: theme.outlineBorder, backgroundColor: theme.outlineBg }]} onPress={() => setModalVisible(false)}>
-                <Text style={[styles.outlineBtnText, { color: theme.outlineText }]}>❌ ABBRECHEN</Text>
+              <TouchableOpacity
+                style={[styles.modalActionBtn, styles.modalCancelBtn, { borderColor: theme.outlineBorder, backgroundColor: theme.outlineBg }]}
+                onPress={() => setModalVisible(false)}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.modalActionBtnText, { color: theme.outlineText }]}>❌ ABBRECHEN</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -1513,11 +1538,19 @@ export default function App() {
             <Text style={[styles.modalTitle, { color: theme.accent }]}>💾 DATENSICHERUNG</Text>
             <TextInput style={[styles.input, styles.textArea, { backgroundColor: theme.inputBg, borderColor: theme.cardBorder, color: theme.textMain }]} multiline numberOfLines={8} value={rawJsonText} onChangeText={setRawJsonText} placeholder="Sicherungscode..." placeholderTextColor={theme.placeholder} />
             <View style={styles.modalBtnRow}>
-              <TouchableOpacity style={[styles.cyanBtn, { backgroundColor: theme.accent }]} onPress={() => processImportData(rawJsonText)}>
-                <Text style={[styles.btnText, { color: theme.btnTextColor }]}>📂 LADEN</Text>
+              <TouchableOpacity
+                style={[styles.modalActionBtn, { backgroundColor: theme.accent }]}
+                onPress={() => processImportData(rawJsonText)}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.modalActionBtnText, { color: theme.btnTextColor }]}>📂 LADEN</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={[styles.outlineBtn, { borderColor: theme.outlineBorder, backgroundColor: theme.outlineBg }]} onPress={() => setBackupModalVisible(false)}>
-                <Text style={[styles.outlineBtnText, { color: theme.outlineText }]}>❌ SCHLIESSEN</Text>
+              <TouchableOpacity
+                style={[styles.modalActionBtn, styles.modalCancelBtn, { borderColor: theme.outlineBorder, backgroundColor: theme.outlineBg }]}
+                onPress={() => setBackupModalVisible(false)}
+                activeOpacity={0.8}
+              >
+                <Text style={[styles.modalActionBtnText, { color: theme.outlineText }]}>❌ SCHLIESSEN</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -1633,6 +1666,7 @@ const styles = StyleSheet.create({
   },
   cyanBtn: {
     paddingVertical: 14,
+    paddingHorizontal: 14,
     borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1645,6 +1679,7 @@ const styles = StyleSheet.create({
   outlineBtn: {
     borderWidth: 1,
     paddingVertical: 12,
+    paddingHorizontal: 14,
     borderRadius: 6,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1653,6 +1688,31 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.5,
     fontSize: 10,
+  },
+  modalBtnRow: {
+    flexDirection: 'row',
+    marginTop: 22,
+    gap: 12,
+    alignItems: 'stretch',
+  },
+  modalActionBtn: {
+    flex: 1,
+    minHeight: 48,
+    paddingVertical: 13,
+    paddingHorizontal: 14,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalCancelBtn: {
+    borderWidth: 1.5,
+  },
+  modalActionBtnText: {
+    fontWeight: '900',
+    fontSize: 12,
+    letterSpacing: 0.4,
+    textAlign: 'center',
+    includeFontPadding: false,
   },
   listContainer: {
     paddingHorizontal: 20,
@@ -1999,11 +2059,6 @@ const styles = StyleSheet.create({
     textAlignVertical: 'top',
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
     fontSize: 11,
-  },
-  modalBtnRow: {
-    flexDirection: 'row',
-    marginTop: 20,
-    gap: 10,
   },
   guideRow: {
     borderBottomWidth: 1,
