@@ -1014,11 +1014,11 @@ export default function App() {
         </View>
       )}
 
-      {/* TAB 2: STATISTIK MEDIKAMENTE (KOMPAKT: GESAMT, 7, 15 UND 30 TAGE) */}
+      {/* TAB 2: STATISTIK MEDIKAMENTE */}
       {activeTab === 'STATS' && (
         <ScrollView contentContainerStyle={styles.statsContainer}>
           <Text style={[styles.sectionHeaderTitle, { color: theme.accent }]}>
-            📊 AUSWERTUNG (GESAMT · 7 · 15 · 30 TAGE)
+            📊 AUSWERTUNG
           </Text>
 
           <View style={styles.allPeriodsGrid}>
@@ -1115,11 +1115,11 @@ export default function App() {
         </ScrollView>
       )}
 
-      {/* TAB 3: BLUTDRUCK-TAGEBUCH + STATISTIK (KOMPAKT: GESAMT, 7, 15 UND 30 TAGE) */}
+      {/* TAB 3: BLUTDRUCK-TAGEBUCH + STATISTIK */}
       {activeTab === 'BP' && (
         <ScrollView contentContainerStyle={styles.statsContainer}>
           <Text style={[styles.sectionHeaderTitle, { color: theme.accent }]}>
-            🫀 BLUTDRUCK-AUSWERTUNG (GESAMT · 7 · 15 · 30 TAGE)
+            🫀 BLUTDRUCK-AUSWERTUNG
           </Text>
 
           <View style={styles.allPeriodsGrid}>
@@ -1287,9 +1287,6 @@ export default function App() {
           >
             <Text style={[styles.accordionHeaderTitle, { color: theme.accent }]}>
               📖 BEDIENUNGSANLEITUNG & HILFE
-            </Text>
-            <Text style={[styles.accordionToggleIcon, { color: theme.textMain }]}>
-              {isGuideExpanded ? '▲ ZUKLAPPEN' : '▼ AUFKLAPPEN'}
             </Text>
           </TouchableOpacity>
 
@@ -1879,11 +1876,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '900',
     letterSpacing: 0.6,
-  },
-  accordionToggleIcon: {
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 0.4,
   },
 
   logItem: {
