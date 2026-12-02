@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   StyleSheet,
   Text,
@@ -66,6 +66,17 @@ export default function App() {
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [activeTab, setActiveTab] = useState('MEDS'); // 'MEDS', 'STATS', 'BP', 'INFO'
   const [isGuideExpanded, setIsGuideExpanded] = useState(false);
+
+  // Refs für automatischen Fokus-Wechsel bei Enter/OK
+  const medDosageRef = useRef(null);
+  const medTimeRef = useRef(null);
+  const medNotesRef = useRef(null);
+
+  const bpDiastolicRef = useRef(null);
+  const bpPulseRef = useRef(null);
+  const bpNotesRef = useRef(null);
+
+  const logTimeRef = useRef(null);
 
   // Modals
   const [modalVisible, setModalVisible] = useState(false);
@@ -1062,17 +1073,6 @@ export default function App() {
                         Ø VERSPÄTUNG
                       </Text>
                     </View>
-
-                    <View style={[styles.compactVerticalDivider, { backgroundColor: theme.cardBorder }]} />
-
-                    <View style={styles.compactMetricCell}>
-                      <Text style={[styles.compactMetricValue, { color: theme.textMain }]}>
-                        {pStats.totalLogs}
-                      </Text>
-                      <Text style={[styles.compactMetricLabel, { color: theme.textSub }]}>
-                        EINTRÄGE
-                      </Text>
-                    </View>
                   </View>
                 </View>
               );
@@ -1351,35 +1351,49 @@ export default function App() {
               placeholder="z.B. 120"
               placeholderTextColor={theme.placeholder}
               keyboardType="numeric"
+              returnKeyType="next"
+              blurOnSubmit={false}
+              onSubmitEditing={() => bpDiastolicRef.current?.focus()}
               value={systolic}
               onChangeText={setSystolic}
             />
 
             <Text style={[styles.inputLabel, { color: theme.textSub }]}>DIASTOLISCH (mmHg)</Text>
             <TextInput
+              ref={bpDiastolicRef}
               style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.cardBorder, color: theme.textMain }]}
               placeholder="z.B. 80"
               placeholderTextColor={theme.placeholder}
               keyboardType="numeric"
+              returnKeyType="next"
+              blurOnSubmit={false}
+              onSubmitEditing={() => bpPulseRef.current?.focus()}
               value={diastolic}
               onChangeText={setDiastolic}
             />
 
             <Text style={[styles.inputLabel, { color: theme.textSub }]}>PULS (BPM - Optional)</Text>
             <TextInput
+              ref={bpPulseRef}
               style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.cardBorder, color: theme.textMain }]}
               placeholder="z.B. 72"
               placeholderTextColor={theme.placeholder}
               keyboardType="numeric"
+              returnKeyType="next"
+              blurOnSubmit={false}
+              onSubmitEditing={() => bpNotesRef.current?.focus()}
               value={pulse}
               onChangeText={setPulse}
             />
 
             <Text style={[styles.inputLabel, { color: theme.textSub }]}>HINWEIS / NOTIZ (Optional)</Text>
             <TextInput
+              ref={bpNotesRef}
               style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.cardBorder, color: theme.textMain }]}
               placeholder="z.B. Ruhig im Sitzen gemessen"
               placeholderTextColor={theme.placeholder}
+              returnKeyType="done"
+              onSubmitEditing={saveBpEntry}
               value={bpNotes}
               onChangeText={setBpNotes}
             />
@@ -1412,10 +1426,26 @@ export default function App() {
             <View style={[styles.neonBar, { backgroundColor: theme.accent, shadowColor: theme.accent }]} />
 
             <Text style={[styles.inputLabel, { color: theme.textSub }]}>💊 MEDIKAMENTEN-NAME</Text>
-            <TextInput style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.cardBorder, color: theme.textMain }]} value={logTitle} onChangeText={setLogTitle} />
+            <TextInput
+              style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.cardBorder, color: theme.textMain }]}
+              returnKeyType="next"
+              blurOnSubmit={false}
+              onSubmitEditing={() => logTimeRef.current?.focus()}
+              value={logTitle}
+              onChangeText={setLogTitle}
+            />
 
             <Text style={[styles.inputLabel, { color: theme.textSub }]}>⏰ SOLL-UHRZEIT (HH:MM)</Text>
-            <TextInput style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.cardBorder, color: theme.textMain }]} value={logTime} onChangeText={setLogTime} keyboardType="numeric" maxLength={5} />
+            <TextInput
+              ref={logTimeRef}
+              style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.cardBorder, color: theme.textMain }]}
+              returnKeyType="done"
+              onSubmitEditing={saveLogForm}
+              value={logTime}
+              onChangeText={setLogTime}
+              keyboardType="numeric"
+              maxLength={5}
+            />
 
             <Text style={[styles.inputLabel, { color: theme.textSub }]}>📌 STATUS</Text>
             <View style={{ flexDirection: 'row', gap: 10, marginTop: 4 }}>
@@ -1477,7 +1507,16 @@ export default function App() {
 
             <Text style={[styles.inputLabel, { color: theme.textSub, marginTop: 16 }]}>⚙️ FREI WÄHLBAR (MINUTEN)</Text>
             <View style={{ flexDirection: 'row', gap: 8 }}>
-              <TextInput style={[styles.input, { flex: 1, backgroundColor: theme.inputBg, borderColor: theme.cardBorder, color: theme.textMain }]} placeholder="z.B. 90" placeholderTextColor={theme.placeholder} keyboardType="numeric" value={customSnoozeMinutes} onChangeText={setCustomSnoozeMinutes} />
+              <TextInput
+                style={[styles.input, { flex: 1, backgroundColor: theme.inputBg, borderColor: theme.cardBorder, color: theme.textMain }]}
+                placeholder="z.B. 90"
+                placeholderTextColor={theme.placeholder}
+                keyboardType="numeric"
+                returnKeyType="done"
+                onSubmitEditing={handleCustomSnoozeSubmit}
+                value={customSnoozeMinutes}
+                onChangeText={setCustomSnoozeMinutes}
+              />
               <TouchableOpacity style={[styles.cyanBtn, { flex: 0.8, backgroundColor: theme.accent }]} onPress={handleCustomSnoozeSubmit}>
                 <Text style={[styles.btnText, { color: theme.btnTextColor }]}>OK</Text>
               </TouchableOpacity>
@@ -1500,16 +1539,56 @@ export default function App() {
             <View style={[styles.neonBar, { backgroundColor: theme.accent, shadowColor: theme.accent }]} />
 
             <Text style={[styles.inputLabel, { color: theme.textSub }]}>💊 NAME DES MEDIKAMENTS</Text>
-            <TextInput style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.cardBorder, color: theme.textMain }]} placeholder="z.B. Ibuprofen" placeholderTextColor={theme.placeholder} value={title} onChangeText={setTitle} />
+            <TextInput
+              style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.cardBorder, color: theme.textMain }]}
+              placeholder="z.B. Ibuprofen"
+              placeholderTextColor={theme.placeholder}
+              returnKeyType="next"
+              blurOnSubmit={false}
+              onSubmitEditing={() => medDosageRef.current?.focus()}
+              value={title}
+              onChangeText={setTitle}
+            />
 
             <Text style={[styles.inputLabel, { color: theme.textSub }]}>🧪 DOSIERUNG</Text>
-            <TextInput style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.cardBorder, color: theme.textMain }]} placeholder="z.B. 400mg / 1 Tablette" placeholderTextColor={theme.placeholder} value={dosage} onChangeText={setDosage} />
+            <TextInput
+              ref={medDosageRef}
+              style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.cardBorder, color: theme.textMain }]}
+              placeholder="z.B. 400mg / 1 Tablette"
+              placeholderTextColor={theme.placeholder}
+              returnKeyType="next"
+              blurOnSubmit={false}
+              onSubmitEditing={() => medTimeRef.current?.focus()}
+              value={dosage}
+              onChangeText={setDosage}
+            />
 
             <Text style={[styles.inputLabel, { color: theme.textSub }]}>⏰ UHRZEIT (HH:MM)</Text>
-            <TextInput style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.cardBorder, color: theme.textMain }]} placeholder="08:00" placeholderTextColor={theme.placeholder} value={time} onChangeText={handleTimeChange} keyboardType="numeric" maxLength={5} />
+            <TextInput
+              ref={medTimeRef}
+              style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.cardBorder, color: theme.textMain }]}
+              placeholder="08:00"
+              placeholderTextColor={theme.placeholder}
+              returnKeyType="next"
+              blurOnSubmit={false}
+              onSubmitEditing={() => medNotesRef.current?.focus()}
+              value={time}
+              onChangeText={handleTimeChange}
+              keyboardType="numeric"
+              maxLength={5}
+            />
 
             <Text style={[styles.inputLabel, { color: theme.textSub }]}>📝 HINWEIS / NOTIZ</Text>
-            <TextInput style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.cardBorder, color: theme.textMain }]} placeholder="z.B. Nach dem Essen einnehmen" placeholderTextColor={theme.placeholder} value={notes} onChangeText={setNotes} />
+            <TextInput
+              ref={medNotesRef}
+              style={[styles.input, { backgroundColor: theme.inputBg, borderColor: theme.cardBorder, color: theme.textMain }]}
+              placeholder="z.B. Nach dem Essen einnehmen"
+              placeholderTextColor={theme.placeholder}
+              returnKeyType="done"
+              onSubmitEditing={saveMedicationForm}
+              value={notes}
+              onChangeText={setNotes}
+            />
 
             <View style={styles.modalBtnRow}>
               <TouchableOpacity
