@@ -65,18 +65,11 @@ export default function App() {
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [activeTab, setActiveTab] = useState('MEDS'); // 'MEDS', 'STATS', 'BP', 'INFO'
 
-  // Zeitraum-Filter für Medikamenten-Statistik ('ALL', '30', '15', '7')
-  const [medTimeframe, setMedTimeframe] = useState('ALL');
-
-  // Zeitraum-Filter für Blutdruck-Statistik ('ALL', '30', '7')
-  const [bpTimeframe, setBpTimeframe] = useState('ALL');
-
   // Modals
   const [modalVisible, setModalVisible] = useState(false);
   const [editingMedId, setEditingMedId] = useState(null);
   const [backupModalVisible, setBackupModalVisible] = useState(false);
   const [snoozeModalVisible, setSnoozeModalVisible] = useState(false);
-  const [guideModalVisible, setGuideModalVisible] = useState(false);
   const [selectedMedForSnooze, setSelectedMedForSnooze] = useState(null);
   const [customSnoozeMinutes, setCustomSnoozeMinutes] = useState('');
   const [rawJsonText, setRawJsonText] = useState('');
@@ -719,17 +712,14 @@ export default function App() {
     }
   };
 
-  // ERWEITERTE MEDIKAMENTEN-STATISTIK (INKL. 15 UND 30 TAGE)
-  const calculateStatistics = () => {
+  // STATISTIK-BERECHNUNG FÜR EINEN BELIEBIGEN ZEITRAUM (days = null bedeutet GESAMT)
+  const getMedStatsForPeriod = (days = null) => {
     const now = new Date();
     const filteredLogs = logs.filter((item) => {
-      if (medTimeframe === 'ALL') return true;
+      if (days === null || !item.timestamp) return true;
       const logDate = new Date(item.timestamp);
       const diffDays = (now - logDate) / (1000 * 60 * 60 * 24);
-      if (medTimeframe === '7') return diffDays <= 7;
-      if (medTimeframe === '15') return diffDays <= 15;
-      if (medTimeframe === '30') return diffDays <= 30;
-      return true;
+      return diffDays <= days;
     });
 
     const totalLogs = filteredLogs.length;
@@ -770,16 +760,14 @@ export default function App() {
     };
   };
 
-  // ERWEITERTE BLUTDRUCK-STATISTIK BERECHNEN
-  const calculateBpStatistics = () => {
+  // BLUTDRUCK-STATISTIK FÜR EINEN BELIEBIGEN ZEITRAUM (days = null bedeutet GESAMT)
+  const getBpStatsForPeriod = (days = null) => {
     const now = new Date();
     const filteredBpLogs = bpLogs.filter((item) => {
-      if (bpTimeframe === 'ALL') return true;
+      if (days === null || !item.timestamp) return true;
       const logDate = new Date(item.timestamp);
       const diffDays = (now - logDate) / (1000 * 60 * 60 * 24);
-      if (bpTimeframe === '7') return diffDays <= 7;
-      if (bpTimeframe === '30') return diffDays <= 30;
-      return true;
+      return diffDays <= days;
     });
 
     const total = filteredBpLogs.length;
@@ -820,8 +808,19 @@ export default function App() {
     };
   };
 
-  const stats = calculateStatistics();
-  const bpStats = calculateBpStatistics();
+  const medPeriods = [
+    { key: 'ALL', label: 'GESAMT', days: null },
+    { key: '30', label: '30 TAGE', days: 30 },
+    { key: '15', label: '15 TAGE', days: 15 },
+    { key: '7', label: '7 TAGE', days: 7 },
+  ];
+
+  const bpPeriods = [
+    { key: 'ALL', label: 'GESAMT', days: null },
+    { key: '30', label: '30 TAGE', days: 30 },
+    { key: '7', label: '7 TAGE', days: 7 },
+  ];
+
   const theme = isDarkMode ? darkColors : lightColors;
 
   return (
@@ -854,7 +853,7 @@ export default function App() {
         <View style={[styles.neonBar, { backgroundColor: theme.accent, shadowColor: theme.accent }]} />
       </View>
 
-      {/* 4-TAB NAVIGATIONSLEISTE (UPGRADED) */}
+      {/* 4-TAB NAVIGATIONSLEISTE */}
       <View style={styles.mainTabRow}>
         <TouchableOpacity
           style={[
@@ -1023,85 +1022,66 @@ export default function App() {
         </View>
       )}
 
-      {/* TAB 2: STATISTIK MEDIKAMENTE */}
+      {/* TAB 2: STATISTIK MEDIKAMENTE (GESAMT, 30, 15 UND 7 TAGE AUF EINEN BLICK) */}
       {activeTab === 'STATS' && (
         <ScrollView contentContainerStyle={styles.statsContainer}>
           <Text style={[styles.sectionHeaderTitle, { color: theme.accent }]}>
-            📊 AUSWERTUNG & ANALYSE
+            📊 AUSWERTUNG & ANALYSE (ALLE ZEITRÄUME)
           </Text>
 
-          {/* NEUE ZEITRAUM-FILTER FÜR MEDIKAMENTE (GESAMT, 30, 15, 7 TAGE) */}
-          <View style={styles.timeframeRow}>
-            <TouchableOpacity
-              style={[
-                styles.timeframeBtn,
-                { borderColor: theme.cardBorder, backgroundColor: medTimeframe === 'ALL' ? theme.accent : theme.tabInactiveBg }
-              ]}
-              onPress={() => setMedTimeframe('ALL')}
-            >
-              <Text style={[styles.timeframeBtnText, { color: medTimeframe === 'ALL' ? (isDarkMode ? '#030712' : '#FFFFFF') : theme.textMain }]}>
-                GESAMT
-              </Text>
-            </TouchableOpacity>
+          <View style={styles.allPeriodsGrid}>
+            {medPeriods.map((period) => {
+              const pStats = getMedStatsForPeriod(period.days);
+              return (
+                <View
+                  key={period.key}
+                  style={[
+                    styles.periodSummaryCard,
+                    { backgroundColor: theme.cardBg, borderColor: theme.cardBorder },
+                  ]}
+                >
+                  <View style={[styles.periodHeaderRow, { borderColor: theme.cardBorder }]}>
+                    <Text style={[styles.periodBadgeTitle, { color: theme.accent }]}>
+                      {period.label}
+                    </Text>
+                    <Text style={[styles.periodEntryCount, { color: theme.textMuted }]}>
+                      {pStats.totalLogs} Einträge
+                    </Text>
+                  </View>
 
-            <TouchableOpacity
-              style={[
-                styles.timeframeBtn,
-                { borderColor: theme.cardBorder, backgroundColor: medTimeframe === '30' ? theme.accent : theme.tabInactiveBg }
-              ]}
-              onPress={() => setMedTimeframe('30')}
-            >
-              <Text style={[styles.timeframeBtnText, { color: medTimeframe === '30' ? (isDarkMode ? '#030712' : '#FFFFFF') : theme.textMain }]}>
-                30 TAGE
-              </Text>
-            </TouchableOpacity>
+                  <View style={styles.periodMetricsRow}>
+                    <View style={styles.periodMetricBox}>
+                      <Text style={[styles.periodMetricValue, { color: '#10B981' }]}>
+                        {pStats.adherenceRate}%
+                      </Text>
+                      <Text style={[styles.periodMetricLabel, { color: theme.textSub }]}>
+                        EINNAHMEQUOTE
+                      </Text>
+                      <Text style={[styles.periodMetricSub, { color: theme.textMuted }]}>
+                        {pStats.takenCount}/{pStats.totalLogs} eingenommen ({pStats.skippedCount} überspr.)
+                      </Text>
+                    </View>
 
-            <TouchableOpacity
-              style={[
-                styles.timeframeBtn,
-                { borderColor: theme.cardBorder, backgroundColor: medTimeframe === '15' ? theme.accent : theme.tabInactiveBg }
-              ]}
-              onPress={() => setMedTimeframe('15')}
-            >
-              <Text style={[styles.timeframeBtnText, { color: medTimeframe === '15' ? (isDarkMode ? '#030712' : '#FFFFFF') : theme.textMain }]}>
-                15 TAGE
-              </Text>
-            </TouchableOpacity>
+                    <View style={[styles.periodMetricDivider, { backgroundColor: theme.cardBorder }]} />
 
-            <TouchableOpacity
-              style={[
-                styles.timeframeBtn,
-                { borderColor: theme.cardBorder, backgroundColor: medTimeframe === '7' ? theme.accent : theme.tabInactiveBg }
-              ]}
-              onPress={() => setMedTimeframe('7')}
-            >
-              <Text style={[styles.timeframeBtnText, { color: medTimeframe === '7' ? (isDarkMode ? '#030712' : '#FFFFFF') : theme.textMain }]}>
-                7 TAGE
-              </Text>
-            </TouchableOpacity>
+                    <View style={styles.periodMetricBox}>
+                      <Text style={[styles.periodMetricValue, { color: '#F59E0B' }]}>
+                        {pStats.averageDelay} <Text style={{ fontSize: 12 }}>Min.</Text>
+                      </Text>
+                      <Text style={[styles.periodMetricLabel, { color: theme.textSub }]}>
+                        Ø VERSPÄTUNG
+                      </Text>
+                      <Text style={[styles.periodMetricSub, { color: theme.textMuted }]}>
+                        Abweichung zum Soll
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+              );
+            })}
           </View>
 
-          <View style={styles.statsGrid}>
-            <View style={[styles.statCard, { backgroundColor: theme.cardBg, borderColor: theme.cardBorder }]}>
-              <Text style={styles.statIcon}>📈</Text>
-              <Text style={[styles.statValue, { color: '#10B981' }]}>{stats.adherenceRate}%</Text>
-              <Text style={[styles.statTitle, { color: theme.textMain }]}>EINNAHMEQUOTE</Text>
-              <Text style={[styles.statSubText, { color: theme.textMuted }]}>
-                {stats.takenCount} von {stats.totalLogs} Dosen eingenommen ({stats.skippedCount} übersprungen).
-              </Text>
-            </View>
-
-            <View style={[styles.statCard, { backgroundColor: theme.cardBg, borderColor: theme.cardBorder }]}>
-              <Text style={styles.statIcon}>⏱️</Text>
-              <Text style={[styles.statValue, { color: '#F59E0B' }]}>
-                {stats.averageDelay} <Text style={{ fontSize: 16 }}>Min.</Text>
-              </Text>
-              <Text style={[styles.statTitle, { color: theme.textMain }]}>DURCHSCHN. VERSPÄTUNG</Text>
-              <Text style={[styles.statSubText, { color: theme.textMuted }]}>Abweichung zur eingestellten Uhrzeit.</Text>
-            </View>
-          </View>
-
-          <Text style={[styles.sectionHeaderTitle, { color: theme.textMain, marginTop: 24 }]}>
+          <Text style={[styles.sectionHeaderTitle, { color: theme.textMain, marginTop: 18 }]}>
             📋 HISTORIE ({logs.length} EINTRÄGE)
           </Text>
 
@@ -1138,94 +1118,68 @@ export default function App() {
         </ScrollView>
       )}
 
-      {/* TAB 3: BLUTDRUCK-TAGEBUCH + STATISTIK */}
+      {/* TAB 3: BLUTDRUCK-TAGEBUCH + STATISTIK (GESAMT, 30 UND 7 TAGE AUF EINEN BLICK) */}
       {activeTab === 'BP' && (
         <ScrollView contentContainerStyle={styles.statsContainer}>
           <Text style={[styles.sectionHeaderTitle, { color: theme.accent }]}>
             🫀 BLUTDRUCK-STATISTIK & TAGEBUCH
           </Text>
 
-          {/* ZEITRAUM-FILTER BUTTONS */}
-          <View style={styles.timeframeRow}>
-            <TouchableOpacity
-              style={[
-                styles.timeframeBtn,
-                { borderColor: theme.cardBorder, backgroundColor: bpTimeframe === 'ALL' ? theme.accent : theme.tabInactiveBg }
-              ]}
-              onPress={() => setBpTimeframe('ALL')}
-            >
-              <Text style={[styles.timeframeBtnText, { color: bpTimeframe === 'ALL' ? (isDarkMode ? '#030712' : '#FFFFFF') : theme.textMain }]}>
-                GESAMT
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.timeframeBtn,
-                { borderColor: theme.cardBorder, backgroundColor: bpTimeframe === '30' ? theme.accent : theme.tabInactiveBg }
-              ]}
-              onPress={() => setBpTimeframe('30')}
-            >
-              <Text style={[styles.timeframeBtnText, { color: bpTimeframe === '30' ? (isDarkMode ? '#030712' : '#FFFFFF') : theme.textMain }]}>
-                30 TAGE
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={[
-                styles.timeframeBtn,
-                { borderColor: theme.cardBorder, backgroundColor: bpTimeframe === '7' ? theme.accent : theme.tabInactiveBg }
-              ]}
-              onPress={() => setBpTimeframe('7')}
-            >
-              <Text style={[styles.timeframeBtnText, { color: bpTimeframe === '7' ? (isDarkMode ? '#030712' : '#FFFFFF') : theme.textMain }]}>
-                7 TAGE
-              </Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* PROZENTUALE PROFIL-AUSWERTUNG */}
-          <View style={[styles.bpStatsCard, { backgroundColor: theme.cardBg, borderColor: theme.cardBorder }]}>
-            <Text style={[styles.bpStatsTitle, { color: theme.textMain }]}>
-              📊 ANALYSE ({bpStats.total} MESSUNGEN)
-            </Text>
-
-            <View style={styles.bpBarContainer}>
-              <View style={[styles.bpBarSegment, { backgroundColor: '#EF4444', flex: bpStats.hypertoniaPct || 1 }]} />
-              <View style={[styles.bpBarSegment, { backgroundColor: '#F59E0B', flex: bpStats.highNormalPct || 1 }]} />
-              <View style={[styles.bpBarSegment, { backgroundColor: '#10B981', flex: bpStats.normalPct || 1 }]} />
-            </View>
-
-            <View style={styles.bpPctGrid}>
-              <View style={styles.bpPctItem}>
-                <Text style={{ fontSize: 18, fontWeight: '900', color: '#EF4444' }}>{bpStats.hypertoniaPct}%</Text>
-                <Text style={{ fontSize: 9, fontWeight: '800', color: theme.textSub }}>🔴 HYPERTONIE</Text>
-              </View>
-
-              <View style={styles.bpPctItem}>
-                <Text style={{ fontSize: 18, fontWeight: '900', color: '#F59E0B' }}>{bpStats.highNormalPct}%</Text>
-                <Text style={{ fontSize: 9, fontWeight: '800', color: theme.textSub }}>🟡 HOCH-NORMAL</Text>
-              </View>
-
-              <View style={styles.bpPctItem}>
-                <Text style={{ fontSize: 18, fontWeight: '900', color: '#10B981' }}>{bpStats.normalPct}%</Text>
-                <Text style={{ fontSize: 9, fontWeight: '800', color: theme.textSub }}>🟢 OPTIMAL</Text>
-              </View>
-            </View>
-
-            {bpStats.total > 0 && (
-              <View style={[styles.bpAvgRow, { borderColor: theme.cardBorder }]}>
-                <Text style={{ fontSize: 11, fontWeight: '700', color: theme.textSub }}>
-                  Ø Wert: <Text style={{ color: theme.textMain, fontWeight: '900' }}>{bpStats.avgSys}/{bpStats.avgDia} mmHg</Text>
-                </Text>
-                {bpStats.avgPulse > 0 && (
-                  <Text style={{ fontSize: 11, fontWeight: '700', color: theme.textSub }}>
-                    ❤️ Ø Puls: <Text style={{ color: theme.textMain, fontWeight: '900' }}>{bpStats.avgPulse} BPM</Text>
+          {/* GESAMT, 30 TAGE UND 7 TAGE GLEICHZEITIG AUF EINEN BLICK */}
+          {bpPeriods.map((period) => {
+            const pBpStats = getBpStatsForPeriod(period.days);
+            return (
+              <View
+                key={period.key}
+                style={[styles.bpStatsCard, { backgroundColor: theme.cardBg, borderColor: theme.cardBorder }]}
+              >
+                <View style={[styles.periodHeaderRow, { borderColor: theme.cardBorder }]}>
+                  <Text style={[styles.bpStatsTitle, { color: theme.accent, marginBottom: 0 }]}>
+                    📊 {period.label}
                   </Text>
+                  <Text style={[styles.periodEntryCount, { color: theme.textMuted }]}>
+                    {pBpStats.total} MESSUNGEN
+                  </Text>
+                </View>
+
+                <View style={styles.bpBarContainer}>
+                  <View style={[styles.bpBarSegment, { backgroundColor: '#EF4444', flex: pBpStats.hypertoniaPct || 1 }]} />
+                  <View style={[styles.bpBarSegment, { backgroundColor: '#F59E0B', flex: pBpStats.highNormalPct || 1 }]} />
+                  <View style={[styles.bpBarSegment, { backgroundColor: '#10B981', flex: pBpStats.normalPct || 1 }]} />
+                </View>
+
+                <View style={styles.bpPctGrid}>
+                  <View style={styles.bpPctItem}>
+                    <Text style={{ fontSize: 16, fontWeight: '900', color: '#EF4444' }}>{pBpStats.hypertoniaPct}%</Text>
+                    <Text style={{ fontSize: 9, fontWeight: '800', color: theme.textSub }}>🔴 HYPERTONIE</Text>
+                  </View>
+
+                  <View style={styles.bpPctItem}>
+                    <Text style={{ fontSize: 16, fontWeight: '900', color: '#F59E0B' }}>{pBpStats.highNormalPct}%</Text>
+                    <Text style={{ fontSize: 9, fontWeight: '800', color: theme.textSub }}>🟡 HOCH-NORMAL</Text>
+                  </View>
+
+                  <View style={styles.bpPctItem}>
+                    <Text style={{ fontSize: 16, fontWeight: '900', color: '#10B981' }}>{pBpStats.normalPct}%</Text>
+                    <Text style={{ fontSize: 9, fontWeight: '800', color: theme.textSub }}>🟢 OPTIMAL</Text>
+                  </View>
+                </View>
+
+                {pBpStats.total > 0 && (
+                  <View style={[styles.bpAvgRow, { borderColor: theme.cardBorder }]}>
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: theme.textSub }}>
+                      Ø Wert: <Text style={{ color: theme.textMain, fontWeight: '900' }}>{pBpStats.avgSys}/{pBpStats.avgDia} mmHg</Text>
+                    </Text>
+                    {pBpStats.avgPulse > 0 && (
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: theme.textSub }}>
+                        ❤️ Ø Puls: <Text style={{ color: theme.textMain, fontWeight: '900' }}>{pBpStats.avgPulse} BPM</Text>
+                      </Text>
+                    )}
+                  </View>
                 )}
               </View>
-            )}
-          </View>
+            );
+          })}
 
           <TouchableOpacity
             style={[styles.cyanBtn, { backgroundColor: theme.accent, marginBottom: 16 }]}
@@ -1294,7 +1248,7 @@ export default function App() {
         </ScrollView>
       )}
 
-      {/* TAB 4: INFO & DATEN (NEU AUSGELAGERT) */}
+      {/* TAB 4: INFO & DATEN (AKTUALISIERTES HANDBUCH) */}
       {activeTab === 'INFO' && (
         <ScrollView contentContainerStyle={styles.statsContainer}>
           <Text style={[styles.sectionHeaderTitle, { color: theme.accent }]}>
@@ -1323,26 +1277,36 @@ export default function App() {
 
           <View style={[styles.bpStatsCard, { backgroundColor: theme.cardBg, borderColor: theme.cardBorder }]}>
             <View style={[styles.guideRow, { borderColor: theme.cardBorder }]}>
-              <Text style={[styles.guideHeader, { color: theme.accent }]}>1. DIE NEUE 4-TAB-STRUKTUR</Text>
+              <Text style={[styles.guideHeader, { color: theme.accent }]}>1. SCHRITT FÜR SCHRITT: SO FUNKTIONIERT DIE APP</Text>
               <Text style={[styles.guideText, { color: theme.textMain }]}>
-                • **💊 MEDS:** Verwaltung und Erstellung deiner Medikamente.{'\n'}
-                • **📊 STATISTIK:** Einnahmequoten gefiltert nach Gesamt, 30, 15 oder 7 Tagen.{'\n'}
-                • **🫀 BLUTDRUCK:** Blutdruck-Tagebuch mit prozentualer Auswertung.{'\n'}
-                • **⚙️ INFO & DATEN:** Hier findest du die Datensicherung und diese Hilfe.
+                • <Text style={{ fontWeight: '800' }}>💊 MEDS:</Text> Lege Medikamente mit Dosis, Uhrzeit und Hinweis an. Über den Schalter rechts aktivierst oder pausierst du tägliche Erinnerungen. Mit <Text style={{ fontWeight: '800' }}>✅ Nehmen</Text>, <Text style={{ fontWeight: '800' }}>⏱️ Später</Text> oder <Text style={{ fontWeight: '800' }}>⏭️ Überspringen</Text> protokollierst du eine Einnahme direkt.{'\n'}
+                • <Text style={{ fontWeight: '800' }}>📊 STATISTIK:</Text> Zeigt dir <Text style={{ fontWeight: '800' }}>Gesamt, 30, 15 und 7 Tage</Text> gleichzeitig auf einen Blick – ohne Umschalten.{'\n'}
+                • <Text style={{ fontWeight: '800' }}>🫀 BLUTDRUCK:</Text> Erfasst Systole, Diastole, Puls und Notizen und wertet <Text style={{ fontWeight: '800' }}>Gesamt, 30 und 7 Tage</Text> direkt nebeneinander aus.{'\n'}
+                • <Text style={{ fontWeight: '800' }}>⚙️ INFO & DATEN:</Text> Verwaltet JSON-Backups zum Sichern und Wiederherstellen deiner Daten.
               </Text>
             </View>
 
             <View style={[styles.guideRow, { borderColor: theme.cardBorder }]}>
-              <Text style={[styles.guideHeader, { color: theme.accent }]}>2. PUSH-BENACHRICHTIGUNGEN</Text>
+              <Text style={[styles.guideHeader, { color: theme.accent }]}>2. LOGIK DER ZEITRÄUME & AUSWERTUNGEN</Text>
               <Text style={[styles.guideText, { color: theme.textMain }]}>
-                Pünktliche Alarme erlauben das direkte Bestätigen ("Nehmen", "Später", "Überspringen") direkt aus der Statusleiste heraus.
+                • <Text style={{ fontWeight: '800' }}>Zeitfenster (7 / 15 / 30 Tage / Gesamt):</Text> Berücksichtigt alle Einträge ab dem heutigen Zeitpunkt bis 7, 15 bzw. 30 Tage zurück. <Text style={{ fontWeight: '800' }}>Gesamt</Text> umfasst alle gespeicherten Einträge seit Beginn.{'\n'}
+                • <Text style={{ fontWeight: '800' }}>Einnahmequote (%):</Text> Berechnet, wie viel Prozent der protokollierten Einträge im jeweiligen Zeitraum als <Text style={{ fontWeight: '800' }}>EINGENOMMEN</Text> markiert wurden.{'\n'}
+                • <Text style={{ fontWeight: '800' }}>Ø Verspätung (Min.):</Text> Vergleicht den tatsächlichen Protokoll-Zeitpunkt mit deiner hinterlegten Soll-Uhrzeit (nur positive Verzögerungen werden aufsummiert und gemittelt).{'\n'}
+                • <Text style={{ fontWeight: '800' }}>Blutdruck-Kategorien:</Text> <Text style={{ fontWeight: '800' }}>Hypertonie</Text> (ab 140 systolisch oder ab 90 diastolisch), <Text style={{ fontWeight: '800' }}>Hoch-Normal</Text> (120–139 systolisch oder 80–89 diastolisch) und <Text style={{ fontWeight: '800' }}>Optimal</Text> (darunter). Zusätzlich werden Ø Blutdruck und Ø Puls angezeigt.
+              </Text>
+            </View>
+
+            <View style={[styles.guideRow, { borderColor: theme.cardBorder }]}>
+              <Text style={[styles.guideHeader, { color: theme.accent }]}>3. PUSH-BENACHRICHTIGUNGEN & HISTORIE</Text>
+              <Text style={[styles.guideText, { color: theme.textMain }]}>
+                Wenn Benachrichtigungen aktiv sind, kannst du Alarme direkt bestätigen, verzögern oder überspringen. Alle protokollierten Einnahmen und Blutdruckwerte lassen sich in der Historie nachträglich bearbeiten oder löschen.
               </Text>
             </View>
 
             <View style={[styles.guideRow, { borderColor: theme.cardBorder, borderBottomWidth: 0 }]}>
-              <Text style={[styles.guideHeader, { color: theme.accent }]}>3. DUNKELMODUS</Text>
+              <Text style={[styles.guideHeader, { color: theme.accent }]}>4. DUNKELMODUS & DATENSICHERUNG</Text>
               <Text style={[styles.guideText, { color: theme.textMain }]}>
-                Über den Schalter oben rechts lässt sich das Design jederzeit flexibel auf Hell oder Dunkel umschalten.
+                Über den Schalter oben rechts wechselst du jederzeit zwischen <Text style={{ fontWeight: '800' }}>Hell</Text> und <Text style={{ fontWeight: '800' }}>Dunkel</Text>. Da alle Daten lokal auf deinem Gerät gespeichert werden, empfiehlt sich ein regelmäßiges <Text style={{ fontWeight: '800' }}>JSON-Backup</Text> unter <Text style={{ fontWeight: '800' }}>INFO & DATEN</Text>.
               </Text>
             </View>
           </View>
@@ -1807,61 +1771,68 @@ const styles = StyleSheet.create({
     letterSpacing: 0.8,
     marginVertical: 12,
   },
-  statsGrid: {
-    flexDirection: 'row',
+
+  // ALLE ZEITRÄUME AUF EINEN BLICK
+  allPeriodsGrid: {
     gap: 10,
   },
-  statCard: {
-    flex: 1,
+  periodSummaryCard: {
     borderWidth: 1,
     borderRadius: 8,
-    padding: 14,
+    padding: 12,
+  },
+  periodHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    borderBottomWidth: 1,
+    paddingBottom: 8,
+    marginBottom: 10,
+  },
+  periodBadgeTitle: {
+    fontSize: 12,
+    fontWeight: '900',
+    letterSpacing: 0.6,
+  },
+  periodEntryCount: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  periodMetricsRow: {
+    flexDirection: 'row',
     alignItems: 'center',
   },
-  statIcon: {
-    fontSize: 24,
-    marginBottom: 4,
+  periodMetricBox: {
+    flex: 1,
+    alignItems: 'center',
+    paddingHorizontal: 4,
   },
-  statValue: {
-    fontSize: 26,
+  periodMetricDivider: {
+    width: 1,
+    height: 44,
+    marginHorizontal: 6,
+  },
+  periodMetricValue: {
+    fontSize: 20,
     fontWeight: '900',
   },
-  statTitle: {
+  periodMetricLabel: {
     fontSize: 9,
     fontWeight: '900',
-    letterSpacing: 0.5,
-    marginTop: 4,
-    textAlign: 'center',
+    letterSpacing: 0.4,
+    marginTop: 2,
   },
-  statSubText: {
+  periodMetricSub: {
     fontSize: 9,
-    marginTop: 4,
+    marginTop: 2,
     textAlign: 'center',
-    lineHeight: 12,
   },
 
-  timeframeRow: {
-    flexDirection: 'row',
-    gap: 6,
-    marginBottom: 12,
-  },
-  timeframeBtn: {
-    flex: 1,
-    paddingVertical: 8,
-    borderRadius: 6,
-    borderWidth: 1,
-    alignItems: 'center',
-  },
-  timeframeBtnText: {
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 0.3,
-  },
   bpStatsCard: {
     borderWidth: 1,
     borderRadius: 8,
-    padding: 16,
-    marginBottom: 16,
+    padding: 14,
+    marginBottom: 12,
   },
   bpStatsTitle: {
     fontSize: 12,
@@ -1870,11 +1841,11 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   bpBarContainer: {
-    height: 12,
-    borderRadius: 6,
+    height: 10,
+    borderRadius: 5,
     flexDirection: 'row',
     overflow: 'hidden',
-    marginBottom: 12,
+    marginBottom: 10,
   },
   bpBarSegment: {
     height: '100%',
@@ -1888,8 +1859,8 @@ const styles = StyleSheet.create({
   },
   bpAvgRow: {
     borderTopWidth: 1,
-    marginTop: 12,
-    paddingTop: 10,
+    marginTop: 10,
+    paddingTop: 8,
     flexDirection: 'row',
     justifyContent: 'space-between',
   },
