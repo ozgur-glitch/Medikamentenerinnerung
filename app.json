@@ -2,7 +2,7 @@
   "expo": {
     "name": "Medikamentenerinnerung",
     "slug": "medikamentenerinnerung",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "orientation": "portrait",
     "icon": "./icon.png",
     "userInterfaceStyle": "light",
@@ -11,6 +11,16 @@
       "resizeMode": "contain",
       "backgroundColor": "#F8FAFC"
     },
+    "plugins": [
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "kotlinVersion": "1.9.25"
+          }
+        }
+      ]
+    ],
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.ceozsteam.medikamentenerinnerung"
