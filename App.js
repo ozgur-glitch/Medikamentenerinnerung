@@ -13,7 +13,8 @@ import {
   StatusBar,
   Platform,
   Switch,
-  ScrollView
+  ScrollView,
+  AppState
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -58,6 +59,7 @@ const STORAGE_KEY_MEDS = '@meds_data_v1';
 const STORAGE_KEY_LOGS = '@meds_logs_v1';
 const STORAGE_KEY_BP = '@bp_logs_v1';
 const STORAGE_KEY_THEME = '@meds_theme_v1';
+const MED_CHANNEL_ID = 'med_alarms_v2';
 
 export default function App() {
   const [meds, setMeds] = useState([]);
@@ -112,8 +114,23 @@ export default function App() {
     : null;
 
   useEffect(() => {
-    loadData();
-    setupNotificationActions();
+    const init = async () => {
+      await ensureNotificationSetup();
+      await loadData();
+    };
+    init();
+
+    const cleanupListeners = attachNotificationListeners();
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') {
+        refreshAllActiveSchedules();
+      }
+    });
+
+    return () => {
+      if (typeof cleanupListeners === 'function') cleanupListeners();
+      appStateSub?.remove();
+    };
   }, []);
 
   useEffect(() => {
@@ -121,6 +138,32 @@ export default function App() {
       handleNotificationAction(lastNotificationResponse);
     }
   }, [lastNotificationResponse]);
+
+  const normalizeTimeString = (rawTime) => {
+    const cleaned = (rawTime || '').replace(/[^0-9]/g, '');
+    if (cleaned.length >= 3) {
+      const h = parseInt(cleaned.slice(0, 2), 10);
+      const m = parseInt(cleaned.slice(2, 4), 10);
+      const safeH = Number.isFinite(h) ? Math.min(Math.max(h, 0), 23) : 8;
+      const safeM = Number.isFinite(m) ? Math.min(Math.max(m, 0), 59) : 0;
+      return `${String(safeH).padStart(2, '0')}:${String(safeM).padStart(2, '0')}`;
+    }
+    return '08:00';
+  };
+
+  const getNextOccurrenceDate = (timeStr) => {
+    const normalized = normalizeTimeString(timeStr);
+    const [hours, minutes] = normalized.split(':').map(Number);
+    const now = new Date();
+    const target = new Date(now);
+    target.setHours(hours, minutes, 0, 0);
+
+    // Mindestens 10 Sekunden in der Zukunft, damit ein soeben eingestellter Zeitpunkt nicht sofort feuert
+    if (target.getTime() <= now.getTime() + 10000) {
+      target.setDate(target.getDate() + 1);
+    }
+    return target;
+  };
 
   const handleTimeChange = (text) => {
     let cleaned = text.replace(/[^0-9]/g, '');
@@ -133,40 +176,146 @@ export default function App() {
     }
   };
 
-  const setupNotificationActions = async () => {
-    if (!Notifications) return;
+  const ensureNotificationSetup = async () => {
+    if (!Notifications) return false;
     try {
-      await Notifications.setNotificationCategoryAsync('med_actions', [
-        {
-          identifier: 'ACTION_TAKEN',
-          buttonTitle: '✅ Nehmen',
-          options: { opensAppToForeground: false },
-        },
-        {
-          identifier: 'ACTION_SNOOZE_30',
-          buttonTitle: '⏱️ Später (+30 Min)',
-          options: { opensAppToForeground: false },
-        },
-        {
-          identifier: 'ACTION_SKIP',
-          buttonTitle: '⏭️ Überspringen',
-          options: { opensAppToForeground: false },
-        },
-      ]);
+      if (Platform.OS === 'android' && Notifications.setNotificationChannelAsync) {
+        const importance =
+          Notifications.AndroidImportance?.MAX ?? Notifications.AndroidImportance?.HIGH ?? 4;
+        await Notifications.setNotificationChannelAsync(MED_CHANNEL_ID, {
+          name: 'Medikamenten-Erinnerungen',
+          importance,
+          sound: true,
+          vibrationPattern: [0, 250, 250, 250],
+          lockscreenVisibility: Notifications.AndroidNotificationVisibility?.PUBLIC ?? 1,
+        });
+      }
 
-      Notifications.addNotificationResponseReceivedListener((response) => {
-        handleNotificationAction(response);
-      });
+      if (Notifications.setNotificationCategoryAsync) {
+        await Notifications.setNotificationCategoryAsync('med_actions', [
+          {
+            identifier: 'ACTION_TAKEN',
+            buttonTitle: '✅ Nehmen',
+            options: { opensAppToForeground: false },
+          },
+          {
+            identifier: 'ACTION_SNOOZE_30',
+            buttonTitle: '⏱️ Später (+30 Min)',
+            options: { opensAppToForeground: false },
+          },
+          {
+            identifier: 'ACTION_SKIP',
+            buttonTitle: '⏭️ Überspringen',
+            options: { opensAppToForeground: false },
+          },
+        ]);
+      }
 
-      await Notifications.requestPermissionsAsync();
+      if (Notifications.getPermissionsAsync && Notifications.requestPermissionsAsync) {
+        const perm = await Notifications.getPermissionsAsync();
+        if (perm.status !== 'granted') {
+          const req = await Notifications.requestPermissionsAsync();
+          return req.status === 'granted';
+        }
+      }
+      return true;
     } catch (e) {
       console.log('Fehler beim Setup der Benachrichtigungen:', e);
+      return false;
+    }
+  };
+
+  const attachNotificationListeners = () => {
+    if (!Notifications) return null;
+    const subs = [];
+
+    try {
+      if (Notifications.addNotificationResponseReceivedListener) {
+        const respSub = Notifications.addNotificationResponseReceivedListener((response) => {
+          handleNotificationAction(response);
+        });
+        subs.push(respSub);
+      }
+
+      if (Notifications.addNotificationReceivedListener) {
+        const recvSub = Notifications.addNotificationReceivedListener(async (notification) => {
+          const data = notification?.request?.content?.data;
+          if (data?.medId && !data?.isSnooze) {
+            await rescheduleSingleMedById(data.medId);
+          }
+        });
+        subs.push(recvSub);
+      }
+    } catch (e) {
+      console.log('Fehler beim Registrieren der Listener:', e);
+    }
+
+    return () => {
+      subs.forEach((s) => {
+        if (s && typeof s.remove === 'function') {
+          s.remove();
+        }
+      });
+    };
+  };
+
+  const rescheduleSingleMedById = async (medId) => {
+    try {
+      const storedMeds = await AsyncStorage.getItem(STORAGE_KEY_MEDS);
+      const currentMeds = storedMeds ? JSON.parse(storedMeds) : [];
+      const target = currentMeds.find((m) => m.id === medId);
+      if (!target || !target.active) return;
+
+      if (target.notificationId) {
+        await cancelNotification(target.notificationId);
+      }
+      const nextId = await scheduleNotification(target, { silentOnPermissionError: true });
+      const updated = currentMeds.map((m) =>
+        m.id === medId ? { ...m, notificationId: nextId } : m
+      );
+      await AsyncStorage.setItem(STORAGE_KEY_MEDS, JSON.stringify(updated));
+      setMeds(updated);
+    } catch (e) {
+      console.log('Fehler beim Neuplanen der Erinnerung:', e);
+    }
+  };
+
+  const refreshAllActiveSchedules = async () => {
+    if (!Notifications || !Notifications.getAllScheduledNotificationsAsync) return;
+    try {
+      const storedMeds = await AsyncStorage.getItem(STORAGE_KEY_MEDS);
+      const currentMeds = storedMeds ? JSON.parse(storedMeds) : [];
+      if (!currentMeds.length) return;
+
+      const scheduledList = await Notifications.getAllScheduledNotificationsAsync();
+      const scheduledIds = new Set(scheduledList.map((n) => n.identifier));
+
+      let changed = false;
+      const updatedMeds = await Promise.all(
+        currentMeds.map(async (med) => {
+          if (!med.active) return med;
+          const hasValidScheduled = med.notificationId && scheduledIds.has(med.notificationId);
+          if (!hasValidScheduled) {
+            const newId = await scheduleNotification(med, { silentOnPermissionError: true });
+            changed = true;
+            return { ...med, notificationId: newId };
+          }
+          return med;
+        })
+      );
+
+      if (changed) {
+        await AsyncStorage.setItem(STORAGE_KEY_MEDS, JSON.stringify(updatedMeds));
+        setMeds(updatedMeds);
+      }
+    } catch (e) {
+      console.log('Fehler beim Aktualisieren der Zeitpläne:', e);
     }
   };
 
   const handleNotificationAction = async (response) => {
     const actionId = response.actionIdentifier;
-    if (!actionId || actionId === Notifications.DEFAULT_ACTION_IDENTIFIER) return;
+    if (!actionId || (Notifications && actionId === Notifications.DEFAULT_ACTION_IDENTIFIER)) return;
 
     const notification = response.notification;
     const notificationData = notification?.request?.content?.data;
@@ -174,10 +323,12 @@ export default function App() {
 
     if (Notifications) {
       try {
-        if (notification?.request?.identifier) {
+        if (notification?.request?.identifier && Notifications.dismissNotificationAsync) {
           await Notifications.dismissNotificationAsync(notification.request.identifier);
         }
-        await Notifications.dismissAllNotificationsAsync();
+        if (Notifications.dismissAllNotificationsAsync) {
+          await Notifications.dismissAllNotificationsAsync();
+        }
       } catch (e) {
         console.log('Fehler beim Schließen der Benachrichtigung:', e);
       }
@@ -230,9 +381,22 @@ export default function App() {
   };
 
   const executeSnooze = async (med, minutes) => {
-    if (!Notifications || !Notifications.scheduleNotificationAsync) return;
+    if (!med || !Notifications || !Notifications.scheduleNotificationAsync) return;
     try {
-      await Notifications.dismissAllNotificationsAsync();
+      await ensureNotificationSetup();
+      if (Notifications.dismissAllNotificationsAsync) {
+        await Notifications.dismissAllNotificationsAsync();
+      }
+
+      const seconds = Math.max(1, minutes * 60);
+      const trigger = Notifications.SchedulableTriggerInputTypes?.TIME_INTERVAL
+        ? {
+            type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+            seconds,
+            repeats: false,
+            ...(Platform.OS === 'android' ? { channelId: MED_CHANNEL_ID } : {}),
+          }
+        : { seconds };
 
       await Notifications.scheduleNotificationAsync({
         content: {
@@ -240,13 +404,15 @@ export default function App() {
           body: `Erinnerung um ${minutes} Minuten verzögert. Dosis: ${med.dosage}`,
           sound: true,
           categoryIdentifier: 'med_actions',
-          data: { medId: med.id, medTitle: med.title },
+          ...(Platform.OS === 'android' ? { channelId: MED_CHANNEL_ID } : {}),
+          data: { medId: med.id, medTitle: med.title, isSnooze: true },
         },
-        trigger: { seconds: minutes * 60 },
+        trigger,
       });
       Alert.alert('⏳ SCHLUMMERN AKTIV', `Erinnerung für ${med.title} um ${minutes} Minuten verschoben.`);
     } catch (e) {
       console.log('Fehler beim Schlummern:', e);
+      Alert.alert('⚠️ FEHLER', 'Verzögerte Erinnerung konnte nicht geplant werden.');
     }
   };
 
@@ -271,10 +437,15 @@ export default function App() {
       const storedBpLogs = await AsyncStorage.getItem(STORAGE_KEY_BP);
       const storedTheme = await AsyncStorage.getItem(STORAGE_KEY_THEME);
 
-      if (storedMeds) setMeds(JSON.parse(storedMeds));
+      const parsedMeds = storedMeds ? JSON.parse(storedMeds) : [];
+      setMeds(parsedMeds);
       if (storedLogs) setLogs(JSON.parse(storedLogs));
       if (storedBpLogs) setBpLogs(JSON.parse(storedBpLogs));
       if (storedTheme !== null) setIsDarkMode(JSON.parse(storedTheme));
+
+      if (parsedMeds.length > 0) {
+        await refreshAllActiveSchedules();
+      }
     } catch (e) {
       Alert.alert('⚠️ Fehler', 'Daten konnten nicht geladen werden.');
     }
@@ -299,27 +470,47 @@ export default function App() {
     }
   };
 
-  const scheduleNotification = async (med) => {
+  const scheduleNotification = async (med, options = {}) => {
     if (!Notifications || !Notifications.scheduleNotificationAsync) return null;
     try {
-      const [hours, minutes] = med.time.split(':').map(Number);
+      const granted = await ensureNotificationSetup();
+      if (!granted && !options.silentOnPermissionError) {
+        Alert.alert(
+          '🔔 BENACHRICHTIGUNGEN DEAKTIVIERT',
+          'Bitte erlaube Benachrichtigungen für die App in den Android-Einstellungen, damit Erinnerungen erscheinen.'
+        );
+        return null;
+      }
+
+      const nextOccurrence = getNextOccurrenceDate(med.time);
+      const trigger = Notifications.SchedulableTriggerInputTypes?.DATE
+        ? {
+            type: Notifications.SchedulableTriggerInputTypes.DATE,
+            date: nextOccurrence,
+            ...(Platform.OS === 'android' ? { channelId: MED_CHANNEL_ID } : {}),
+          }
+        : nextOccurrence;
+
       const notifId = await Notifications.scheduleNotificationAsync({
         content: {
           title: `⚡ MEDIKAMENTEN-ALARM: ${med.title}`,
           body: `Dosis: ${med.dosage} ${med.notes ? '| ' + med.notes : ''}`,
           sound: true,
           categoryIdentifier: 'med_actions',
-          data: { medId: med.id, medTitle: med.title },
+          ...(Platform.OS === 'android' ? { channelId: MED_CHANNEL_ID } : {}),
+          data: { medId: med.id, medTitle: med.title, isSnooze: false },
         },
-        trigger: {
-          hour: hours || 8,
-          minute: minutes || 0,
-          repeats: true,
-        },
+        trigger,
       });
       return notifId;
     } catch (e) {
       console.log('Fehler beim Planen der Benachrichtigung:', e);
+      if (!options.silentOnPermissionError) {
+        Alert.alert(
+          '⚠️ ERINNERUNG NICHT GEPLANT',
+          'Die Erinnerung konnte nicht geplant werden. Prüfe die Benachrichtigungsrechte und Uhrzeit (HH:MM).'
+        );
+      }
       return null;
     }
   };
@@ -339,10 +530,7 @@ export default function App() {
       return;
     }
 
-    let formattedTime = time.trim();
-    if (!formattedTime.includes(':') && formattedTime.length === 4) {
-      formattedTime = `${formattedTime.slice(0, 2)}:${formattedTime.slice(2)}`;
-    }
+    const formattedTime = normalizeTimeString(time);
 
     if (editingMedId) {
       const target = meds.find((m) => m.id === editingMedId);
@@ -354,7 +542,7 @@ export default function App() {
         id: editingMedId,
         title: title.trim(),
         dosage: dosage.trim() || '1 Dosis',
-        time: formattedTime || '08:00',
+        time: formattedTime,
         notes: notes.trim(),
         active: target ? target.active : true,
         notificationId: null
@@ -372,7 +560,7 @@ export default function App() {
         id: Date.now().toString(),
         title: title.trim(),
         dosage: dosage.trim() || '1 Dosis',
-        time: formattedTime || '08:00',
+        time: formattedTime,
         notes: notes.trim(),
         active: true,
         notificationId: null
@@ -419,6 +607,9 @@ export default function App() {
           const nextState = !med.active;
           let notifId = med.notificationId;
           if (nextState) {
+            if (med.notificationId) {
+              await cancelNotification(med.notificationId);
+            }
             notifId = await scheduleNotification(med);
           } else {
             await cancelNotification(med.notificationId);
@@ -457,7 +648,7 @@ export default function App() {
   };
 
   const markAsTaken = async (med) => {
-    if (Notifications) {
+    if (Notifications && Notifications.dismissAllNotificationsAsync) {
       try {
         await Notifications.dismissAllNotificationsAsync();
       } catch (e) {}
@@ -486,7 +677,7 @@ export default function App() {
         {
           text: '⏭️ Überspringen',
           onPress: async () => {
-            if (Notifications) {
+            if (Notifications && Notifications.dismissAllNotificationsAsync) {
               try {
                 await Notifications.dismissAllNotificationsAsync();
               } catch (e) {}
@@ -705,14 +896,28 @@ export default function App() {
           {
             text: '🔄 Überschreiben',
             style: 'destructive',
-            onPress: () => {
+            onPress: async () => {
               const importedMeds = parsed.meds || [];
               const importedLogs = parsed.logs || [];
               const importedBpLogs = parsed.bpLogs || [];
-              setMeds(importedMeds);
+
+              const rescheduledMeds = await Promise.all(
+                importedMeds.map(async (m) => {
+                  if (m.notificationId) {
+                    await cancelNotification(m.notificationId);
+                  }
+                  if (m.active) {
+                    const nextId = await scheduleNotification(m, { silentOnPermissionError: true });
+                    return { ...m, notificationId: nextId };
+                  }
+                  return { ...m, notificationId: null };
+                })
+              );
+
+              setMeds(rescheduledMeds);
               setLogs(importedLogs);
               setBpLogs(importedBpLogs);
-              saveData(importedMeds, importedLogs, importedBpLogs);
+              saveData(rescheduledMeds, importedLogs, importedBpLogs);
               setBackupModalVisible(false);
               setRawJsonText('');
               Alert.alert('✅ ERFOLG', 'Daten wurden erfolgreich wiederhergestellt!');
