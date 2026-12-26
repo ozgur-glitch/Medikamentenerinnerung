@@ -69,8 +69,10 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('MEDS'); // 'MEDS', 'STATS', 'BP', 'INFO'
   const [isGuideExpanded, setIsGuideExpanded] = useState(false);
 
-  // Lock-Set gegen paralleles Neuplanen derselben medId
+  // Locks gegen paralleles Neuplanen und doppelte Response-Verarbeitung
   const reschedulingIdsRef = useRef(new Set());
+  const isRefreshingAllRef = useRef(false);
+  const handledResponseIdsRef = useRef(new Set());
 
   // Refs für automatischen Fokus-Wechsel bei Enter/OK
   const medDosageRef = useRef(null);
@@ -261,8 +263,29 @@ export default function App() {
     };
   };
 
+  const cancelAllForMedId = async (medId, fallbackNotifId = null) => {
+    if (!Notifications) return;
+    try {
+      if (Notifications.getAllScheduledNotificationsAsync && Notifications.cancelScheduledNotificationAsync) {
+        const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+        for (const item of scheduled) {
+          const itemData = item?.content?.data;
+          const matchesMed = itemData?.medId === medId && !itemData?.isSnooze;
+          const matchesFallback = fallbackNotifId && item.identifier === fallbackNotifId;
+          if (matchesMed || matchesFallback) {
+            await Notifications.cancelScheduledNotificationAsync(item.identifier);
+          }
+        }
+      } else if (fallbackNotifId) {
+        await cancelNotification(fallbackNotifId);
+      }
+    } catch (e) {
+      console.log('Fehler beim Bereinigen der Medikamenten-Alarme:', e);
+    }
+  };
+
   const rescheduleSingleMedById = async (medId) => {
-    if (!medId || reschedulingIdsRef.current.has(medId)) return;
+    if (!medId || isRefreshingAllRef.current || reschedulingIdsRef.current.has(medId)) return;
     reschedulingIdsRef.current.add(medId);
     try {
       const storedMeds = await AsyncStorage.getItem(STORAGE_KEY_MEDS);
@@ -270,17 +293,7 @@ export default function App() {
       const target = currentMeds.find((m) => m.id === medId);
       if (!target || !target.active) return;
 
-      if (Notifications?.getAllScheduledNotificationsAsync && Notifications?.cancelScheduledNotificationAsync) {
-        const scheduled = await Notifications.getAllScheduledNotificationsAsync();
-        for (const item of scheduled) {
-          const itemData = item?.content?.data;
-          if (itemData?.medId === medId && !itemData?.isSnooze) {
-            await Notifications.cancelScheduledNotificationAsync(item.identifier);
-          }
-        }
-      } else if (target.notificationId) {
-        await cancelNotification(target.notificationId);
-      }
+      await cancelAllForMedId(medId, target.notificationId);
 
       const nextId = await scheduleNotification(target, { silentOnPermissionError: true });
       const updated = currentMeds.map((m) =>
@@ -297,6 +310,8 @@ export default function App() {
 
   const refreshAllActiveSchedules = async () => {
     if (!Notifications || !Notifications.getAllScheduledNotificationsAsync) return;
+    if (isRefreshingAllRef.current) return;
+    isRefreshingAllRef.current = true;
     try {
       const storedMeds = await AsyncStorage.getItem(STORAGE_KEY_MEDS);
       const currentMeds = storedMeds ? JSON.parse(storedMeds) : [];
@@ -305,7 +320,7 @@ export default function App() {
       const activeMedsById = new Map(currentMeds.map((m) => [m.id, m]));
       const seenMedIds = new Set();
 
-      // Doppelte oder inaktive geplante Alarme entfernen
+      // Doppelte, verwaiste oder inaktive geplante Alarme entfernen
       for (const item of scheduledList) {
         const itemData = item?.content?.data;
         if (itemData?.isSnooze) continue;
@@ -325,7 +340,13 @@ export default function App() {
       if (!currentMeds.length) return;
 
       const remainingScheduled = await Notifications.getAllScheduledNotificationsAsync();
-      const remainingIds = new Set(remainingScheduled.map((n) => n.identifier));
+      const remainingByMedId = new Map();
+      for (const n of remainingScheduled) {
+        const mId = n?.content?.data?.medId;
+        if (mId && !n?.content?.data?.isSnooze && !remainingByMedId.has(mId)) {
+          remainingByMedId.set(mId, n.identifier);
+        }
+      }
 
       let changed = false;
       const updatedMeds = await Promise.all(
@@ -337,13 +358,17 @@ export default function App() {
             }
             return med;
           }
-          const hasValidScheduled = med.notificationId && remainingIds.has(med.notificationId);
-          if (!hasValidScheduled) {
-            const newId = await scheduleNotification(med, { silentOnPermissionError: true });
-            changed = true;
-            return { ...med, notificationId: newId };
+          const existingId = remainingByMedId.get(med.id);
+          if (existingId) {
+            if (med.notificationId !== existingId) {
+              changed = true;
+              return { ...med, notificationId: existingId };
+            }
+            return med;
           }
-          return med;
+          const newId = await scheduleNotification(med, { silentOnPermissionError: true });
+          changed = true;
+          return { ...med, notificationId: newId };
         })
       );
 
@@ -353,14 +378,20 @@ export default function App() {
       }
     } catch (e) {
       console.log('Fehler beim Aktualisieren der Zeitpläne:', e);
+    } finally {
+      isRefreshingAllRef.current = false;
     }
   };
 
   const handleNotificationAction = async (response) => {
-    const actionId = response.actionIdentifier;
+    const actionId = response?.actionIdentifier;
     if (!actionId || (Notifications && actionId === Notifications.DEFAULT_ACTION_IDENTIFIER)) return;
 
-    const notification = response.notification;
+    const notification = response?.notification;
+    const responseKey = `${notification?.request?.identifier || ''}::${actionId}`;
+    if (handledResponseIdsRef.current.has(responseKey)) return;
+    handledResponseIdsRef.current.add(responseKey);
+
     const notificationData = notification?.request?.content?.data;
     const medId = notificationData?.medId;
 
@@ -523,6 +554,8 @@ export default function App() {
         return null;
       }
 
+      await cancelAllForMedId(med.id, med.notificationId);
+
       const nextOccurrence = getNextOccurrenceDate(med.time);
       const trigger = Notifications.SchedulableTriggerInputTypes?.DATE
         ? {
@@ -532,7 +565,7 @@ export default function App() {
           }
         : nextOccurrence;
 
-      const notifId = await Notifications.scheduleNotificationAsync({
+      const requestPayload = {
         content: {
           title: `⚡ MEDIKAMENTEN-ALARM: ${med.title}`,
           body: `Dosis: ${med.dosage} ${med.notes ? '| ' + med.notes : ''}`,
@@ -542,7 +575,9 @@ export default function App() {
           data: { medId: med.id, medTitle: med.title, isSnooze: false },
         },
         trigger,
-      });
+      };
+
+      const notifId = await Notifications.scheduleNotificationAsync(requestPayload);
       return notifId;
     } catch (e) {
       console.log('Fehler beim Planen der Benachrichtigung:', e);
@@ -575,9 +610,7 @@ export default function App() {
 
     if (editingMedId) {
       const target = meds.find((m) => m.id === editingMedId);
-      if (target && target.notificationId) {
-        await cancelNotification(target.notificationId);
-      }
+      await cancelAllForMedId(editingMedId, target?.notificationId);
 
       const updatedMed = {
         id: editingMedId,
@@ -595,7 +628,7 @@ export default function App() {
 
       const updatedMeds = meds.map((m) => (m.id === editingMedId ? updatedMed : m));
       setMeds(updatedMeds);
-      saveData(updatedMeds, logs);
+      await saveData(updatedMeds, logs);
     } else {
       const newMed = {
         id: Date.now().toString(),
@@ -612,7 +645,7 @@ export default function App() {
 
       const updatedMeds = [...meds, newMed];
       setMeds(updatedMeds);
-      saveData(updatedMeds, logs);
+      await saveData(updatedMeds, logs);
     }
 
     setTitle('');
@@ -648,12 +681,10 @@ export default function App() {
           const nextState = !med.active;
           let notifId = med.notificationId;
           if (nextState) {
-            if (med.notificationId) {
-              await cancelNotification(med.notificationId);
-            }
+            await cancelAllForMedId(med.id, med.notificationId);
             notifId = await scheduleNotification(med);
           } else {
-            await cancelNotification(med.notificationId);
+            await cancelAllForMedId(med.id, med.notificationId);
             notifId = null;
           }
           return { ...med, active: nextState, notificationId: notifId };
@@ -662,7 +693,7 @@ export default function App() {
       })
     );
     setMeds(updatedMeds);
-    saveData(updatedMeds, logs);
+    await saveData(updatedMeds, logs);
   };
 
   const deleteMedication = (id) => {
@@ -676,12 +707,10 @@ export default function App() {
           style: 'destructive',
           onPress: async () => {
             const target = meds.find((m) => m.id === id);
-            if (target && target.notificationId) {
-              await cancelNotification(target.notificationId);
-            }
+            await cancelAllForMedId(id, target?.notificationId);
             const updatedMeds = meds.filter((m) => m.id !== id);
             setMeds(updatedMeds);
-            saveData(updatedMeds, logs);
+            await saveData(updatedMeds, logs);
           },
         },
       ]
@@ -705,7 +734,7 @@ export default function App() {
     };
     const updatedLogs = [newLog, ...logs];
     setLogs(updatedLogs);
-    saveData(meds, updatedLogs);
+    await saveData(meds, updatedLogs);
     Alert.alert('✅ PROTOKOLLIERT', `${med.title} wurde als eingenommen markiert.`);
   };
 
@@ -734,7 +763,7 @@ export default function App() {
             };
             const updatedLogs = [newLog, ...logs];
             setLogs(updatedLogs);
-            saveData(meds, updatedLogs);
+            await saveData(meds, updatedLogs);
             Alert.alert('⏭️ ÜBERSPRUNGEN', `Die Dosis für ${med.title} wurde übersprungen.`);
           },
         },
@@ -750,7 +779,7 @@ export default function App() {
     setLogModalVisible(true);
   };
 
-  const saveLogForm = () => {
+  const saveLogForm = async () => {
     if (!logTitle.trim()) {
       Alert.alert('⚠️ FEHLER', 'Bitte gib einen gültigen Namen ein.');
       return;
@@ -769,7 +798,7 @@ export default function App() {
     });
 
     setLogs(updatedLogs);
-    saveData(meds, updatedLogs);
+    await saveData(meds, updatedLogs);
     setLogModalVisible(false);
     setEditingLogId(null);
   };
@@ -783,10 +812,10 @@ export default function App() {
         {
           text: '🗑️ Löschen',
           style: 'destructive',
-          onPress: () => {
+          onPress: async () => {
             const updatedLogs = logs.filter((l) => l.id !== id);
             setLogs(updatedLogs);
-            saveData(meds, updatedLogs);
+            await saveData(meds, updatedLogs);
           },
         },
       ]
@@ -794,7 +823,7 @@ export default function App() {
   };
 
   // LOGIK FÜR BLUTDRUCK
-  const saveBpEntry = () => {
+  const saveBpEntry = async () => {
     const sys = parseInt(systolic, 10);
     const dia = parseInt(diastolic, 10);
     const p = pulse ? parseInt(pulse, 10) : null;
@@ -823,7 +852,7 @@ export default function App() {
 
     const updatedBpLogs = [newBpLog, ...bpLogs];
     setBpLogs(updatedBpLogs);
-    saveData(meds, logs, updatedBpLogs);
+    await saveData(meds, logs, updatedBpLogs);
 
     setSystolic('');
     setDiastolic('');
@@ -841,10 +870,10 @@ export default function App() {
         {
           text: '🗑️ Löschen',
           style: 'destructive',
-          onPress: () => {
+          onPress: async () => {
             const updated = bpLogs.filter((b) => b.id !== id);
             setBpLogs(updated);
-            saveData(meds, logs, updated);
+            await saveData(meds, logs, updated);
           },
         },
       ]
@@ -942,11 +971,12 @@ export default function App() {
               const importedLogs = parsed.logs || [];
               const importedBpLogs = parsed.bpLogs || [];
 
+              if (Notifications?.cancelAllScheduledNotificationsAsync) {
+                await Notifications.cancelAllScheduledNotificationsAsync();
+              }
+
               const rescheduledMeds = await Promise.all(
                 importedMeds.map(async (m) => {
-                  if (m.notificationId) {
-                    await cancelNotification(m.notificationId);
-                  }
                   if (m.active) {
                     const nextId = await scheduleNotification(m, { silentOnPermissionError: true });
                     return { ...m, notificationId: nextId };
@@ -958,7 +988,7 @@ export default function App() {
               setMeds(rescheduledMeds);
               setLogs(importedLogs);
               setBpLogs(importedBpLogs);
-              saveData(rescheduledMeds, importedLogs, importedBpLogs);
+              await saveData(rescheduledMeds, importedLogs, importedBpLogs);
               setBackupModalVisible(false);
               setRawJsonText('');
               Alert.alert('✅ ERFOLG', 'Daten wurden erfolgreich wiederhergestellt!');
