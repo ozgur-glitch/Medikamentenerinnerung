@@ -169,6 +169,25 @@ export default function App() {
     return target;
   };
 
+  const getTomorrowOccurrenceDate = (timeStr) => {
+    const normalized = normalizeTimeString(timeStr);
+    const [hours, minutes] = normalized.split(':').map(Number);
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    tomorrow.setHours(hours, minutes, 0, 0);
+    return tomorrow;
+  };
+
+  const isSameCalendarDay = (a, b) => {
+    const da = new Date(a);
+    const db = new Date(b);
+    return (
+      da.getFullYear() === db.getFullYear() &&
+      da.getMonth() === db.getMonth() &&
+      da.getDate() === db.getDate()
+    );
+  };
+
   const handleTimeChange = (text) => {
     let cleaned = text.replace(/[^0-9]/g, '');
     if (cleaned.length > 4) cleaned = cleaned.slice(0, 4);
@@ -308,6 +327,27 @@ export default function App() {
     }
   };
 
+  const advanceMedAlarmToTomorrow = async (med) => {
+    if (!med || !med.active) return;
+    try {
+      const tomorrowDate = getTomorrowOccurrenceDate(med.time);
+      const nextId = await scheduleNotification(med, {
+        overrideDate: tomorrowDate,
+        silentOnPermissionError: true,
+      });
+
+      const storedMeds = await AsyncStorage.getItem(STORAGE_KEY_MEDS);
+      const currentMeds = storedMeds ? JSON.parse(storedMeds) : [];
+      const updatedMeds = currentMeds.map((m) =>
+        m.id === med.id ? { ...m, notificationId: nextId } : m
+      );
+      await AsyncStorage.setItem(STORAGE_KEY_MEDS, JSON.stringify(updatedMeds));
+      setMeds(updatedMeds);
+    } catch (e) {
+      console.log('Fehler beim Verschieben auf morgen:', e);
+    }
+  };
+
   const refreshAllActiveSchedules = async () => {
     if (!Notifications || !Notifications.getAllScheduledNotificationsAsync) return;
     if (isRefreshingAllRef.current) return;
@@ -315,6 +355,10 @@ export default function App() {
     try {
       const storedMeds = await AsyncStorage.getItem(STORAGE_KEY_MEDS);
       const currentMeds = storedMeds ? JSON.parse(storedMeds) : [];
+
+      const storedLogs = await AsyncStorage.getItem(STORAGE_KEY_LOGS);
+      const currentLogs = storedLogs ? JSON.parse(storedLogs) : [];
+      const now = new Date();
 
       const scheduledList = await Notifications.getAllScheduledNotificationsAsync();
       const activeMedsById = new Map(currentMeds.map((m) => [m.id, m]));
@@ -358,15 +402,40 @@ export default function App() {
             }
             return med;
           }
+
+          const alreadyHandledToday = currentLogs.some(
+            (l) =>
+              l.medId === med.id &&
+              (l.status === 'EINGENOMMEN' || l.status === 'ÜBERSPRUNGEN') &&
+              l.timestamp &&
+              isSameCalendarDay(l.timestamp, now)
+          );
+
           const existingId = remainingByMedId.get(med.id);
           if (existingId) {
+            if (alreadyHandledToday) {
+              const triggerDate = remainingScheduled.find((n) => n.identifier === existingId)?.trigger?.date;
+              if (!triggerDate || isSameCalendarDay(triggerDate, now)) {
+                const tomorrowId = await scheduleNotification(med, {
+                  overrideDate: getTomorrowOccurrenceDate(med.time),
+                  silentOnPermissionError: true,
+                });
+                changed = true;
+                return { ...med, notificationId: tomorrowId };
+              }
+            }
             if (med.notificationId !== existingId) {
               changed = true;
               return { ...med, notificationId: existingId };
             }
             return med;
           }
-          const newId = await scheduleNotification(med, { silentOnPermissionError: true });
+
+          const overrideDate = alreadyHandledToday ? getTomorrowOccurrenceDate(med.time) : null;
+          const newId = await scheduleNotification(med, {
+            overrideDate,
+            silentOnPermissionError: true,
+          });
           changed = true;
           return { ...med, notificationId: newId };
         })
@@ -433,6 +502,7 @@ export default function App() {
         const updatedLogs = [newLog, ...currentLogs];
         await AsyncStorage.setItem(STORAGE_KEY_LOGS, JSON.stringify(updatedLogs));
         setLogs(updatedLogs);
+        await advanceMedAlarmToTomorrow(targetMed);
       } else if (actionId === 'ACTION_SNOOZE_30') {
         await executeSnooze(targetMed, 30);
       } else if (actionId === 'ACTION_SKIP') {
@@ -448,6 +518,7 @@ export default function App() {
         const updatedLogs = [newLog, ...currentLogs];
         await AsyncStorage.setItem(STORAGE_KEY_LOGS, JSON.stringify(updatedLogs));
         setLogs(updatedLogs);
+        await advanceMedAlarmToTomorrow(targetMed);
       }
     } catch (e) {
       console.log('Fehler bei Verarbeitung der Push-Aktion:', e);
@@ -556,7 +627,7 @@ export default function App() {
 
       await cancelAllForMedId(med.id, med.notificationId);
 
-      const nextOccurrence = getNextOccurrenceDate(med.time);
+      const nextOccurrence = options.overrideDate || getNextOccurrenceDate(med.time);
       const trigger = Notifications.SchedulableTriggerInputTypes?.DATE
         ? {
             type: Notifications.SchedulableTriggerInputTypes.DATE,
@@ -735,7 +806,8 @@ export default function App() {
     const updatedLogs = [newLog, ...logs];
     setLogs(updatedLogs);
     await saveData(meds, updatedLogs);
-    Alert.alert('✅ PROTOKOLLIERT', `${med.title} wurde als eingenommen markiert.`);
+    await advanceMedAlarmToTomorrow(med);
+    Alert.alert('✅ PROTOKOLLIERT', `${med.title} wurde als eingenommen markiert. Heutiger Alarm auf morgen verschoben.`);
   };
 
   const skipMedication = (med) => {
@@ -764,7 +836,8 @@ export default function App() {
             const updatedLogs = [newLog, ...logs];
             setLogs(updatedLogs);
             await saveData(meds, updatedLogs);
-            Alert.alert('⏭️ ÜBERSPRUNGEN', `Die Dosis für ${med.title} wurde übersprungen.`);
+            await advanceMedAlarmToTomorrow(med);
+            Alert.alert('⏭️ ÜBERSPRUNGEN', `Die Dosis für ${med.title} wurde übersprungen. Heutiger Alarm auf morgen verschoben.`);
           },
         },
       ]
